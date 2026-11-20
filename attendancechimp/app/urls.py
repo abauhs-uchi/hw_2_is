@@ -15,5 +15,6 @@ urlpatterns = [
     re_path(r'^createLecture/?$', views.createLecture, name='createLecture'),
     re_path(r'^createQRCodeUpload/?$', views.createQRCodeUpload, name='createQRCodeUpload'),
     re_path(r'^dumpUploads/?$', views.dumpUploads, name='dumpUploads'),
+    re_path(r'^getUploads/?$', views.getUploads, name='getUploads'),
 ]
 

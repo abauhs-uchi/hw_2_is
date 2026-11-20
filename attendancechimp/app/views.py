@@ -1,11 +1,8 @@
 """
-views.py — HTTP request handlers for AttendanceChimp.
 
 Each view corresponds to one URL endpoint.  Views receive an HTTP request,
 interact with the database via models.py, and return an HTTP response.
 """
-
-
 
 from django.shortcuts import render, redirect
 from django.http import (HttpResponse, HttpResponseForbidden,
@@ -18,22 +15,18 @@ from django.utils import timezone
 import zoneinfo
 
 from django.views.decorators.http import require_GET, require_POST
-from .models import InstructorProfile, StudentProfile
 
 import uuid
-from .models import (InstructorProfile, StudentProfile)
-from .models import Course, Lecture, QRCodeUpload
+from .models import (InstructorProfile, StudentProfile, Course, Lecture,
+                     QRCodeUpload, is_instructor, getUploadsForCourse)
 
-"""from .models import (InstructorProfile, StudentProfile, Course, Enrollment,
-                      Lecture, QRCodeUpload, is_instructor, is_student,
-                      getUploadsForCourse)
-"""
+CHICAGO = zoneinfo.ZoneInfo("America/Chicago")
 
 
 def time_view(request):
     """Return the current time in Http"""
 
-    now = datetime.now(tz=zoneinfo.ZoneInfo("America/Chicago"))
+    now = datetime.now(tz=CHICAGO)
     return HttpResponse(now.strftime('%H:%M'), content_type='text/plain')
 
 def sum_view(request):
@@ -56,7 +49,7 @@ def sum_view(request):
 def index(request):
     """Render the home page (index.html)."""
 
-    now = datetime.now(tz=zoneinfo.ZoneInfo("America/Chicago"))
+    now = datetime.now(tz=CHICAGO)
     context = {'current_time': now.strftime('%H:%M')}
     return render(request, 'app/index.html', context)
 @require_GET
@@ -138,16 +131,24 @@ def createCourse(request):
     if not all([name, start, end]):
         return HttpResponseBadRequest("Missing required fields")
 
+    # HW6: store real time objects (HH:MM, 24-hour) instead of only a string
+    try:
+        start_t = datetime.strptime(start, '%H:%M').time()
+        end_t = datetime.strptime(end, '%H:%M').time()
+    except ValueError:
+        return HttpResponseBadRequest("Times must be HH:MM")
+
     # Checkboxes are only submitted when checked
-    days = [label for field, label in [
-        ('day-mon', 'Mon'), ('day-tue', 'Tue'), ('day-wed', 'Wed'),
-        ('day-thu', 'Thu'), ('day-fri', 'Fri')] if field in request.POST]
+    day_fields = ['mon', 'tue', 'wed', 'thu', 'fri']
+    meets = {d: (f'day-{d}' in request.POST) for d in day_fields}
+    days = [d.capitalize() for d in day_fields if meets[d]]
     schedule = f"{','.join(days)} {start}-{end}"
 
     # Course names are unique, so reuse an existing row instead of duplicating
     Course.objects.get_or_create(
         course_name=name,
-        defaults={'instructor': instructor, 'meeting_schedule': schedule},
+        defaults={'instructor': instructor, 'meeting_schedule': schedule,
+                  'start_time': start_t, 'end_time': end_t, **meets},
     )
     return HttpResponse("Course created")
 
@@ -205,6 +206,22 @@ def dumpUploads(request):
 # ---------------------------------------------------------------------------
 # HW6  — getUploads
 # ---------------------------------------------------------------------------
+@require_GET
+def getUploads(request):
+    """Return the valid (on-schedule) uploads for ?course=<course number>."""
+    if not is_instructor(request.user):
+        return HttpResponse("Unauthorized", status=401)
 
+    course = request.GET.get('course')
+    if not course:
+        return JsonResponse({"error": "Missing course parameter"}, status=400)
 
+    data = []
+    for u in getUploadsForCourse(course):   # [] if course doesn't exist
+        data.append({
+            "username": u.student.user.username,
+            "upload_time": u.upload_time.astimezone(CHICAGO)
+                                        .strftime('%Y-%m-%d %H:%M:%S'),
+        })
+    return JsonResponse(data, safe=False)
 

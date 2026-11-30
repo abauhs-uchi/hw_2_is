@@ -9,6 +9,9 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 
+from PIL import Image, ImageOps
+from pyzbar.pyzbar import decode as zbar_decode, ZBarSymbol
+
 CHICAGO = zoneinfo.ZoneInfo("America/Chicago")
 
 
@@ -113,3 +116,40 @@ def getUploadsForCourse(course):
         if course_obj.start_time <= local.time() <= course_obj.end_time:
             valid.append(upload)
     return valid
+
+
+
+def decodeQR(image):
+    """
+    Return the text encoded in the image's QR code, or None if the image
+    has no readable QR code (or isn't an image at all). Never raises.
+    """
+    try:
+        if hasattr(image, "seek"):
+            image.seek(0)
+        img = Image.open(image)
+        img.load()                              # force full decode now
+
+        # Try the plain image first, then a few cleanups that help with
+        # the medium/poor quality test images.
+        gray = img.convert("L")
+        attempts = [
+            img,
+            gray,
+            ImageOps.autocontrast(gray),
+            gray.resize((gray.width * 2, gray.height * 2), Image.LANCZOS),
+            gray.point(lambda p: 255 if p > 128 else 0),   # hard threshold
+        ]
+        for candidate in attempts:
+            codes = zbar_decode(candidate, symbols=[ZBarSymbol.QRCODE])
+            if codes:
+                return codes[0].data.decode("utf-8")
+        return None
+    except Exception:
+        return None
+    finally:
+        # Rewind so the caller can still save the file afterwards
+        try:
+            image.seek(0)
+        except Exception:
+            pass

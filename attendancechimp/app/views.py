@@ -21,6 +21,7 @@ import secrets, string
 from .models import (InstructorProfile, StudentProfile, Course, Lecture,
                      QRCodeUpload, is_instructor, getUploadsForCourse,
                      decodeQR)
+
 CHICAGO = zoneinfo.ZoneInfo("America/Chicago")
 
 
